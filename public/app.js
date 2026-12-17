@@ -15,6 +15,8 @@ const state = {
   player: null,
   playerReady: false,
   audioUnlocked: false,
+  audioOnly: localStorage.getItem('synctube_mode') !== 'video',
+  heartbeatTimer: null,
 
   // Remote room playback state (used for drift checks & re-sync)
   currentTrack: null,
@@ -43,6 +45,20 @@ const connectionStatus = document.getElementById('connection-status');
 const copyLinkBtn = document.getElementById('copy-link-btn');
 const autoplayBanner = document.getElementById('autoplay-banner');
 const unlockAudioBtn = document.getElementById('unlock-audio-btn');
+
+const playerWrapper = document.getElementById('player-wrapper');
+const audioOnlyCard = document.getElementById('audio-only-card');
+const audioCoverArt = document.getElementById('audio-cover-art');
+const audioCardTitle = document.getElementById('audio-card-title');
+const audioCardChannel = document.getElementById('audio-card-channel');
+const modeAudioBtn = document.getElementById('mode-audio-btn');
+const modeVideoBtn = document.getElementById('mode-video-btn');
+
+const scanSyncBtn = document.getElementById('scan-sync-btn');
+const qrModal = document.getElementById('qr-modal');
+const qrModalBackdrop = document.getElementById('qr-modal-backdrop');
+const qrCloseBtn = document.getElementById('qr-close-btn');
+const qrCodeContainer = document.getElementById('qr-code-container');
 
 const playerPlaceholder = document.getElementById('player-placeholder');
 const nowPlayingTitle = document.getElementById('now-playing-title');
@@ -88,10 +104,42 @@ function enterRoomView() {
 
   // Show the mobile/browser autoplay unlock prompt until the user taps it
   autoplayBanner.classList.remove('hidden');
+  applyPlaybackMode(state.audioOnly);
 
   connectWebSocket();
   startDriftCheckLoop();
 }
+
+function applyPlaybackMode(audioOnly) {
+  state.audioOnly = audioOnly;
+  localStorage.setItem('synctube_mode', audioOnly ? 'audio' : 'video');
+  modeAudioBtn.classList.toggle('active', audioOnly);
+  modeVideoBtn.classList.toggle('active', !audioOnly);
+  playerWrapper.classList.toggle('audio-only-mode', audioOnly);
+  audioOnlyCard.classList.toggle('hidden', !audioOnly || !state.currentTrack);
+}
+
+modeAudioBtn.addEventListener('click', () => applyPlaybackMode(true));
+modeVideoBtn.addEventListener('click', () => applyPlaybackMode(false));
+
+// QR Code "Scan to Sync" modal
+let qrInstance = null;
+scanSyncBtn.addEventListener('click', () => {
+  qrModal.classList.remove('hidden');
+  if (!qrInstance && typeof QRCode !== 'undefined') {
+    qrCodeContainer.innerHTML = '';
+    qrInstance = new QRCode(qrCodeContainer, {
+      text: window.location.href,
+      width: 200,
+      height: 200,
+      colorDark: '#0f1117',
+      colorLight: '#ffffff'
+    });
+  }
+});
+
+qrCloseBtn.addEventListener('click', () => qrModal.classList.add('hidden'));
+qrModalBackdrop.addEventListener('click', () => qrModal.classList.add('hidden'));
 
 function generateRoomId() {
   const words = ['chill', 'vibe', 'echo', 'lofi', 'nova', 'wave', 'sync'];
@@ -170,7 +218,15 @@ window.onYouTubeIframeAPIReady = function () {
 };
 
 function handlePlayerStateChange(event) {
-  if (!state.playerReady || state.isApplyingRemoteState) return;
+  if (!state.playerReady) return;
+
+  // If the user manually pressed Play in the YouTube iframe, mark audio unlocked
+  if (event.data === YT.PlayerState.PLAYING && !state.audioUnlocked) {
+    state.audioUnlocked = true;
+    autoplayBanner.classList.add('hidden');
+  }
+
+  if (state.isApplyingRemoteState) return;
 
   const currentTime = state.player.getCurrentTime() || 0;
 
@@ -198,9 +254,12 @@ unlockAudioBtn.addEventListener('click', () => {
   autoplayBanner.classList.add('hidden');
 
   if (state.playerReady && state.currentTrack) {
-    // Unmute and jump to the latency-compensated room position inside the user gesture
+    // Unmute and trigger play synchronously inside the user gesture to satisfy browser autoplay
     if (typeof state.player.unMute === 'function') {
       state.player.unMute();
+    }
+    if (state.isPlaying) {
+      state.player.playVideo();
     }
     sendWs({ type: 'request_sync' });
   }
@@ -224,6 +283,12 @@ function connectWebSocket() {
       roomId: state.roomId,
       name: state.displayName
     });
+
+    // Keep WebSocket alive on platforms like Render (prevents 60s idle timeout)
+    clearInterval(state.heartbeatTimer);
+    state.heartbeatTimer = setInterval(() => {
+      sendWs({ type: 'ping' });
+    }, 25000);
   });
 
   ws.addEventListener('message', (event) => {
@@ -237,6 +302,7 @@ function connectWebSocket() {
   });
 
   ws.addEventListener('close', () => {
+    clearInterval(state.heartbeatTimer);
     setConnectionStatus('disconnected', 'Reconnecting...');
     setTimeout(connectWebSocket, 2500);
   });
@@ -360,6 +426,12 @@ function applyRemotePlayback({ track, currentTime, isPlaying }) {
   playerPlaceholder.classList.add('hidden');
   nowPlayingTitle.textContent = track.title;
   nowPlayingChannel.textContent = track.channelTitle || '';
+
+  // Update Audio-Only music card
+  audioCoverArt.src = track.thumbnail || '';
+  audioCardTitle.textContent = track.title;
+  audioCardChannel.textContent = track.channelTitle || '';
+  audioOnlyCard.classList.toggle('hidden', !state.audioOnly);
 
   if (!state.playerReady) return;
 

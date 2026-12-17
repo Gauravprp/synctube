@@ -240,6 +240,11 @@ wss.on('connection', (ws) => {
         break;
       }
 
+      case 'ping': {
+        sendJson(ws, { type: 'pong', serverTimestamp: Date.now() });
+        break;
+      }
+
       case 'track_change': {
         if (!msg.track || !msg.track.videoId) return;
         room.currentTrack = {

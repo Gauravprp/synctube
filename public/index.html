@@ -47,7 +47,14 @@
         </span>
       </div>
       <div class="header-right">
-        <button id="copy-link-btn" class="btn btn-primary btn-sm">
+        <div class="mode-toggle" role="group" aria-label="Playback mode">
+          <button id="mode-audio-btn" class="mode-btn active" type="button">Audio Only</button>
+          <button id="mode-video-btn" class="mode-btn" type="button">Video</button>
+        </div>
+        <button id="scan-sync-btn" class="btn btn-secondary btn-sm" type="button">
+          Scan to Sync
+        </button>
+        <button id="copy-link-btn" class="btn btn-primary btn-sm" type="button">
           Copy Invite Link
         </button>
       </div>
@@ -69,8 +76,16 @@
     <div class="room-grid">
       <!-- Left / Main Column: Player & Controls -->
       <section class="player-section">
-        <div class="player-wrapper">
+        <div id="player-wrapper" class="player-wrapper audio-only-mode">
           <div id="yt-player"></div>
+          <div id="audio-only-card" class="audio-only-card hidden">
+            <img id="audio-cover-art" class="audio-cover-art" src="" alt="Track artwork" />
+            <div class="audio-card-info">
+              <span class="audio-badge">Audio Only • Synced</span>
+              <h2 id="audio-card-title">Nothing playing</h2>
+              <p id="audio-card-channel">Search a track to start listening</p>
+            </div>
+          </div>
           <div id="player-placeholder" class="player-placeholder">
             <p>No track playing yet. Search for a track to start listening!</p>
           </div>
@@ -127,7 +142,21 @@
     </div>
   </div>
 
-  <!-- YouTube IFrame Player API -->
+  <!-- QR Code Modal for Scan to Sync -->
+  <div id="qr-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="qr-modal-title">
+    <div class="modal-backdrop" id="qr-modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="modal-header">
+        <h3 id="qr-modal-title">Scan to Sync</h3>
+        <button id="qr-close-btn" class="btn btn-secondary btn-xs" type="button">Close</button>
+      </div>
+      <p class="modal-sub">Scan this QR code with your phone camera to join &amp; sync this room.</p>
+      <div id="qr-code-container" class="qr-code-box"></div>
+    </div>
+  </div>
+
+  <!-- QR Code Generator + YouTube IFrame Player API -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="/app.js"></script>
 </body>
