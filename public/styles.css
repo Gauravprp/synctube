@@ -616,10 +616,16 @@ input:focus {
   .now-playing-bar {
     flex-direction: column;
     align-items: stretch;
+    width: 100%;
+    overflow: hidden;
   }
 
   .sync-controls {
-    justify-content: space-between;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
   }
 }
 
