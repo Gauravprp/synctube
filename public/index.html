@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#6366f1" />
   <title>SyncTube — Listen Together</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -57,6 +61,9 @@
         <button id="copy-link-btn" class="btn btn-primary btn-sm" type="button">
           Copy Invite Link
         </button>
+        <button id="auth-btn" class="btn btn-secondary btn-sm" type="button">
+          Login
+        </button>
       </div>
     </header>
 
@@ -98,8 +105,11 @@
           </div>
           <div class="sync-controls">
             <span id="sync-status-text" class="sync-status"></span>
-            <button id="resync-btn" class="btn btn-secondary btn-sm" title="Manually re-sync with room">
-              Re-sync Now
+            <button id="like-current-btn" class="btn btn-secondary btn-sm" type="button" title="Like track">
+              ♡ Like
+            </button>
+            <button id="save-playlist-current-btn" class="btn btn-secondary btn-sm" type="button" title="Save to playlist">
+              + Playlist
             </button>
           </div>
         </div>
@@ -111,10 +121,17 @@
         </div>
       </section>
 
-      <!-- Right Column: Search & Shared Queue -->
+      <!-- Right Column: Search, Queue, Liked & Playlists -->
       <aside class="sidebar-section">
+        <div class="sidebar-tabs" role="tablist">
+          <button class="tab-btn active" data-tab="search" type="button">Search</button>
+          <button class="tab-btn" data-tab="queue" type="button">Queue (<span id="queue-count">0</span>)</button>
+          <button class="tab-btn" data-tab="liked" type="button">Liked (<span id="liked-count">0</span>)</button>
+          <button class="tab-btn" data-tab="playlists" type="button">Playlists</button>
+        </div>
+
         <!-- Search -->
-        <div class="card search-card">
+        <div id="tab-search" class="card tab-panel">
           <h3>Search Tracks</h3>
           <div class="search-box">
             <input
@@ -129,16 +146,55 @@
         </div>
 
         <!-- Shared Queue -->
-        <div class="card queue-card">
+        <div id="tab-queue" class="card tab-panel hidden">
           <div class="queue-header">
-            <h3>Shared Queue (<span id="queue-count">0</span>)</h3>
+            <h3>Shared Queue</h3>
             <button id="play-next-btn" class="btn btn-secondary btn-xs" disabled>
               Play Next
             </button>
           </div>
           <ul id="queue-list" class="track-list"></ul>
         </div>
+
+        <!-- Liked Songs -->
+        <div id="tab-liked" class="card tab-panel hidden">
+          <h3>Liked Songs</h3>
+          <p id="liked-hint" class="search-status">Log in to save &amp; view your liked songs.</p>
+          <ul id="liked-list" class="track-list"></ul>
+        </div>
+
+        <!-- Saved Playlists -->
+        <div id="tab-playlists" class="card tab-panel hidden">
+          <h3>Saved Playlists</h3>
+          <form id="create-playlist-form" class="join-form" style="margin-bottom: 10px;">
+            <input id="new-playlist-name" type="text" placeholder="New playlist name..." required />
+            <button type="submit" class="btn btn-primary btn-sm">Create</button>
+          </form>
+          <p id="playlists-hint" class="search-status">Log in to create &amp; save playlists.</p>
+          <div id="playlists-container" class="playlists-container"></div>
+        </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- Login / Register Modal -->
+  <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-backdrop" id="auth-modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">Account</h3>
+        <button id="auth-close-btn" class="btn btn-secondary btn-xs" type="button">Close</button>
+      </div>
+      <p class="modal-sub">Sign in to save Liked Songs &amp; Playlists.</p>
+      <form id="auth-form" class="auth-form">
+        <input id="auth-username" type="text" placeholder="Username (3+ chars)" required />
+        <input id="auth-password" type="password" placeholder="Password (4+ chars)" required />
+        <div id="auth-error" class="auth-error"></div>
+        <div class="auth-actions">
+          <button type="submit" id="auth-login-submit" class="btn btn-primary btn-full">Login</button>
+          <button type="button" id="auth-register-submit" class="btn btn-secondary btn-full">Create Account</button>
+        </div>
+      </form>
     </div>
   </div>
 

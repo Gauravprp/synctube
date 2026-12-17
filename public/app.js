@@ -29,7 +29,13 @@ const state = {
   lastKnownPlayerTime: 0,
 
   // Client-side search cache to avoid redundant /api/search calls
-  searchCache: new Map()
+  searchCache: new Map(),
+
+  // User account & library
+  authToken: localStorage.getItem('synctube_token') || '',
+  username: localStorage.getItem('synctube_username') || '',
+  likedSongs: [],
+  playlists: []
 };
 
 // DOM Elements
@@ -64,7 +70,26 @@ const playerPlaceholder = document.getElementById('player-placeholder');
 const nowPlayingTitle = document.getElementById('now-playing-title');
 const nowPlayingChannel = document.getElementById('now-playing-channel');
 const syncStatusText = document.getElementById('sync-status-text');
-const resyncBtn = document.getElementById('resync-btn');
+const likeCurrentBtn = document.getElementById('like-current-btn');
+const savePlaylistCurrentBtn = document.getElementById('save-playlist-current-btn');
+
+const authBtn = document.getElementById('auth-btn');
+const authModal = document.getElementById('auth-modal');
+const authModalBackdrop = document.getElementById('auth-modal-backdrop');
+const authCloseBtn = document.getElementById('auth-close-btn');
+const authForm = document.getElementById('auth-form');
+const authUsernameInput = document.getElementById('auth-username');
+const authPasswordInput = document.getElementById('auth-password');
+const authRegisterBtn = document.getElementById('auth-register-submit');
+const authError = document.getElementById('auth-error');
+
+const likedCount = document.getElementById('liked-count');
+const likedHint = document.getElementById('liked-hint');
+const likedList = document.getElementById('liked-list');
+const createPlaylistForm = document.getElementById('create-playlist-form');
+const newPlaylistNameInput = document.getElementById('new-playlist-name');
+const playlistsHint = document.getElementById('playlists-hint');
+const playlistsContainer = document.getElementById('playlists-container');
 
 const participantCount = document.getElementById('participant-count');
 const participantsList = document.getElementById('participants-list');
@@ -108,6 +133,15 @@ function enterRoomView() {
 
   connectWebSocket();
   startDriftCheckLoop();
+  initTabs();
+  loadUserLibrary();
+  registerServiceWorker();
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 }
 
 function applyPlaybackMode(audioOnly) {
@@ -184,8 +218,262 @@ copyLinkBtn.addEventListener('click', async () => {
   }
 });
 
+// Sidebar Tabs
+function initTabs() {
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      tabPanels.forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${target}`));
+    });
+  });
+}
+
 // ---------------------------------------------------------------------------
-// YouTube IFrame Player API Setup
+// User Auth, Liked Songs & Saved Playlists
+// ---------------------------------------------------------------------------
+function updateAuthUI() {
+  if (state.authToken && state.username) {
+    authBtn.textContent = `${state.username} (Logout)`;
+    likedHint.classList.add('hidden');
+    playlistsHint.classList.add('hidden');
+  } else {
+    authBtn.textContent = 'Login';
+    likedHint.classList.remove('hidden');
+    playlistsHint.classList.remove('hidden');
+  }
+  renderLikedSongs();
+  renderPlaylists();
+  updateLikeButtonState();
+}
+
+authBtn.addEventListener('click', () => {
+  if (state.authToken) {
+    state.authToken = '';
+    state.username = '';
+    state.likedSongs = [];
+    state.playlists = [];
+    localStorage.removeItem('synctube_token');
+    localStorage.removeItem('synctube_username');
+    updateAuthUI();
+  } else {
+    authError.textContent = '';
+    authModal.classList.remove('hidden');
+  }
+});
+
+authCloseBtn.addEventListener('click', () => authModal.classList.add('hidden'));
+authModalBackdrop.addEventListener('click', () => authModal.classList.add('hidden'));
+
+async function submitAuth(endpoint) {
+  authError.textContent = '';
+  const username = authUsernameInput.value.trim();
+  const password = authPasswordInput.value;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      authError.textContent = data.error || 'Authentication failed.';
+      return;
+    }
+    state.authToken = data.token;
+    state.username = data.username;
+    state.likedSongs = data.likedSongs || [];
+    state.playlists = data.playlists || [];
+    localStorage.setItem('synctube_token', data.token);
+    localStorage.setItem('synctube_username', data.username);
+    authModal.classList.add('hidden');
+    updateAuthUI();
+  } catch {
+    authError.textContent = 'Network error.';
+  }
+}
+
+authForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  submitAuth('/api/auth/login');
+});
+
+authRegisterBtn.addEventListener('click', () => submitAuth('/api/auth/register'));
+
+async function loadUserLibrary() {
+  if (!state.authToken) {
+    updateAuthUI();
+    return;
+  }
+  try {
+    const res = await fetch('/api/user/library', {
+      headers: { Authorization: `Bearer ${state.authToken}` }
+    });
+    if (!res.ok) {
+      state.authToken = '';
+      localStorage.removeItem('synctube_token');
+      updateAuthUI();
+      return;
+    }
+    const data = await res.json();
+    state.username = data.username;
+    state.likedSongs = data.likedSongs || [];
+    state.playlists = data.playlists || [];
+    updateAuthUI();
+  } catch {
+    updateAuthUI();
+  }
+}
+
+function updateLikeButtonState() {
+  if (!state.currentTrack) {
+    likeCurrentBtn.textContent = '♡ Like';
+    return;
+  }
+  const isLiked = state.likedSongs.some((t) => t.videoId === state.currentTrack.videoId);
+  likeCurrentBtn.textContent = isLiked ? '♥ Liked' : '♡ Like';
+}
+
+likeCurrentBtn.addEventListener('click', async () => {
+  if (!state.currentTrack) return;
+  if (!state.authToken) {
+    authModal.classList.remove('hidden');
+    return;
+  }
+  const res = await fetch('/api/user/like', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${state.authToken}`
+    },
+    body: JSON.stringify({ track: state.currentTrack })
+  });
+  if (res.ok) {
+    const data = await res.json();
+    state.likedSongs = data.likedSongs || [];
+    renderLikedSongs();
+    updateLikeButtonState();
+  }
+});
+
+savePlaylistCurrentBtn.addEventListener('click', async () => {
+  if (!state.currentTrack) return;
+  if (!state.authToken) {
+    authModal.classList.remove('hidden');
+    return;
+  }
+  if (state.playlists.length === 0) {
+    const name = prompt('Create a new playlist name:');
+    if (!name) return;
+    const createRes = await fetch('/api/user/playlists', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.authToken}`
+      },
+      body: JSON.stringify({ name })
+    });
+    if (createRes.ok) {
+      const d = await createRes.json();
+      state.playlists = d.playlists;
+    }
+  }
+  if (state.playlists.length === 0) return;
+  const target = state.playlists[0];
+  const res = await fetch(`/api/user/playlists/${target.id}/tracks`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${state.authToken}`
+    },
+    body: JSON.stringify({ track: state.currentTrack })
+  });
+  if (res.ok) {
+    const data = await res.json();
+    state.playlists = data.playlists || [];
+    renderPlaylists();
+    alert(`Saved to "${target.name}"!`);
+  }
+});
+
+createPlaylistForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.authToken) {
+    authModal.classList.remove('hidden');
+    return;
+  }
+  const name = newPlaylistNameInput.value.trim();
+  if (!name) return;
+  const res = await fetch('/api/user/playlists', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${state.authToken}`
+    },
+    body: JSON.stringify({ name })
+  });
+  if (res.ok) {
+    const data = await res.json();
+    state.playlists = data.playlists || [];
+    newPlaylistNameInput.value = '';
+    renderPlaylists();
+  }
+});
+
+function renderLikedSongs() {
+  likedCount.textContent = state.likedSongs.length;
+  likedList.innerHTML = '';
+  state.likedSongs.forEach((track) => {
+    const li = createTrackItemElement(track, {
+      subtitle: track.channelTitle,
+      actions: [
+        {
+          label: 'Play',
+          className: 'btn btn-primary btn-xs',
+          onClick: () => {
+            state.audioUnlocked = true;
+            autoplayBanner.classList.add('hidden');
+            sendWs({ type: 'track_change', track, currentTime: 0, isPlaying: true });
+          }
+        },
+        {
+          label: '+ Queue',
+          className: 'btn btn-secondary btn-xs',
+          onClick: () => sendWs({ type: 'queue_add', track })
+        }
+      ]
+    });
+    likedList.appendChild(li);
+  });
+}
+
+function renderPlaylists() {
+  playlistsContainer.innerHTML = '';
+  state.playlists.forEach((pl) => {
+    const div = document.createElement('div');
+    div.className = 'playlist-card';
+    div.innerHTML = `
+      <div class="playlist-card-header">
+        <div>
+          <div class="playlist-card-title">${pl.name}</div>
+          <div class="playlist-card-sub">${pl.tracks.length} tracks</div>
+        </div>
+        <button class="btn btn-primary btn-xs" type="button">Play All</button>
+      </div>
+    `;
+    div.querySelector('button').addEventListener('click', () => {
+      if (pl.tracks.length === 0) return;
+      state.audioUnlocked = true;
+      autoplayBanner.classList.add('hidden');
+      const [first, ...rest] = pl.tracks;
+      sendWs({ type: 'track_change', track: first, currentTime: 0, isPlaying: true });
+      rest.forEach((t) => sendWs({ type: 'queue_add', track: t }));
+    });
+    playlistsContainer.appendChild(div);
+  });
+}
 // ---------------------------------------------------------------------------
 window.onYouTubeIframeAPIReady = function () {
   if (!state.roomId) return;
@@ -427,11 +715,12 @@ function applyRemotePlayback({ track, currentTime, isPlaying }) {
   nowPlayingTitle.textContent = track.title;
   nowPlayingChannel.textContent = track.channelTitle || '';
 
-  // Update Audio-Only music card
+  // Update Audio-Only music card & Like button
   audioCoverArt.src = track.thumbnail || '';
   audioCardTitle.textContent = track.title;
   audioCardChannel.textContent = track.channelTitle || '';
   audioOnlyCard.classList.toggle('hidden', !state.audioOnly);
+  updateLikeButtonState();
 
   if (!state.playerReady) return;
 
@@ -503,12 +792,6 @@ function startDriftCheckLoop() {
     }
   }, DRIFT_CHECK_INTERVAL_MS);
 }
-
-resyncBtn.addEventListener('click', () => {
-  state.audioUnlocked = true;
-  autoplayBanner.classList.add('hidden');
-  sendWs({ type: 'request_sync' });
-});
 
 // ---------------------------------------------------------------------------
 // Participants & Shared Queue Rendering
