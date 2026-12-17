@@ -566,10 +566,38 @@ input:focus {
   color: var(--text-muted);
 }
 
-@media (max-width: 520px) {
+@media (max-width: 600px) {
+  .player-wrapper.audio-only-mode {
+    min-height: auto;
+  }
+
   .audio-only-card {
     flex-direction: column;
     text-align: center;
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .audio-cover-art {
+    width: 96px;
+    height: 96px;
+  }
+
+  .audio-card-info {
+    width: 100%;
+  }
+
+  .audio-card-info h2 {
+    font-size: 1.02rem;
+  }
+
+  .now-playing-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sync-controls {
+    justify-content: space-between;
   }
 }
 
