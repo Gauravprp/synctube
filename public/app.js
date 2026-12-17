@@ -73,6 +73,7 @@ const syncStatusText = document.getElementById('sync-status-text');
 const likeCurrentBtn = document.getElementById('like-current-btn');
 const savePlaylistCurrentBtn = document.getElementById('save-playlist-current-btn');
 
+const landingAuthBtn = document.getElementById('landing-auth-btn');
 const authBtn = document.getElementById('auth-btn');
 const authModal = document.getElementById('auth-modal');
 const authModalBackdrop = document.getElementById('auth-modal-backdrop');
@@ -237,10 +238,12 @@ function initTabs() {
 function updateAuthUI() {
   if (state.authToken && state.username) {
     authBtn.textContent = `${state.username} (Logout)`;
+    if (landingAuthBtn) landingAuthBtn.textContent = `Logged in as ${state.username} (Logout)`;
     likedHint.classList.add('hidden');
     playlistsHint.classList.add('hidden');
   } else {
     authBtn.textContent = 'Login';
+    if (landingAuthBtn) landingAuthBtn.textContent = 'Login / Create Account';
     likedHint.classList.remove('hidden');
     playlistsHint.classList.remove('hidden');
   }
@@ -249,7 +252,7 @@ function updateAuthUI() {
   updateLikeButtonState();
 }
 
-authBtn.addEventListener('click', () => {
+function handleAuthClick() {
   if (state.authToken) {
     state.authToken = '';
     state.username = '';
@@ -262,7 +265,10 @@ authBtn.addEventListener('click', () => {
     authError.textContent = '';
     authModal.classList.remove('hidden');
   }
-});
+}
+
+authBtn.addEventListener('click', handleAuthClick);
+if (landingAuthBtn) landingAuthBtn.addEventListener('click', handleAuthClick);
 
 authCloseBtn.addEventListener('click', () => authModal.classList.add('hidden'));
 authModalBackdrop.addEventListener('click', () => authModal.classList.add('hidden'));
