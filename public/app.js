@@ -308,14 +308,6 @@ authForm.addEventListener('submit', (e) => {
 
 authRegisterBtn.addEventListener('click', () => submitAuth('/api/auth/register'));
 
-const authGoogleBtn = document.getElementById('auth-google-btn');
-if (authGoogleBtn) {
-  authGoogleBtn.addEventListener('click', () => {
-    authError.textContent =
-      'Google Sign-In requires GOOGLE_CLIENT_ID in .env. Use admin / admin or Create Account.';
-  });
-}
-
 async function loadUserLibrary() {
   if (!state.authToken) {
     updateAuthUI();

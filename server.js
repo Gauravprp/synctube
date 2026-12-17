@@ -205,6 +205,162 @@ app.post('/api/user/playlists/:id/tracks', requireAuth, (req, res) => {
   res.json({ playlists: user.playlists });
 });
 
+// ---------------------------------------------------------------------------
+// Lightweight User Auth, Liked Songs & Saved Playlists (JSON file store)
+// ---------------------------------------------------------------------------
+const DATA_DIR = path.join(__dirname, 'data');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const sessions = new Map(); // token -> username
+
+function loadUsers() {
+  try {
+    if (!fs.existsSync(USERS_FILE)) return {};
+    return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function saveUsers(users) {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+}
+
+// Seed default admin/admin account if not present
+(function seedDefaultAdmin() {
+  const users = loadUsers();
+  if (!users.admin) {
+    users.admin = {
+      passwordHash: hashPassword('admin'),
+      likedSongs: [],
+      playlists: []
+    };
+    saveUsers(users);
+  }
+})();
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const [salt, hash] = stored.split(':');
+  const check = crypto.scryptSync(password, salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(check, 'hex'));
+}
+
+function requireAuth(req, res, next) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const username = sessions.get(token);
+  if (!username) return res.status(401).json({ error: 'Please log in first.' });
+  req.username = username;
+  next();
+}
+
+app.post('/api/auth/register', (req, res) => {
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (username.length < 3 || password.length < 4) {
+    return res.status(400).json({ error: 'Username (3+ chars) and password (4+ chars) required.' });
+  }
+  const users = loadUsers();
+  if (users[username]) {
+    return res.status(409).json({ error: 'Username already exists.' });
+  }
+  users[username] = {
+    passwordHash: hashPassword(password),
+    likedSongs: [],
+    playlists: []
+  };
+  saveUsers(users);
+  const token = crypto.randomUUID();
+  sessions.set(token, username);
+  res.json({ token, username, likedSongs: [], playlists: [] });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const users = loadUsers();
+  const user = users[username];
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    return res.status(401).json({ error: 'Invalid username or password.' });
+  }
+  const token = crypto.randomUUID();
+  sessions.set(token, username);
+  res.json({
+    token,
+    username,
+    likedSongs: user.likedSongs || [],
+    playlists: user.playlists || []
+  });
+});
+
+app.get('/api/user/library', requireAuth, (req, res) => {
+  const users = loadUsers();
+  const user = users[req.username];
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  res.json({
+    username: req.username,
+    likedSongs: user.likedSongs || [],
+    playlists: user.playlists || []
+  });
+});
+
+app.post('/api/user/like', requireAuth, (req, res) => {
+  const track = req.body.track;
+  if (!track || !track.videoId) return res.status(400).json({ error: 'Invalid track.' });
+  const users = loadUsers();
+  const user = users[req.username];
+  user.likedSongs = user.likedSongs || [];
+  const exists = user.likedSongs.some((t) => t.videoId === track.videoId);
+  if (exists) {
+    user.likedSongs = user.likedSongs.filter((t) => t.videoId !== track.videoId);
+  } else {
+    user.likedSongs.unshift({
+      videoId: track.videoId,
+      title: track.title || 'Untitled',
+      channelTitle: track.channelTitle || '',
+      thumbnail: track.thumbnail || ''
+    });
+  }
+  saveUsers(users);
+  res.json({ likedSongs: user.likedSongs, liked: !exists });
+});
+
+app.post('/api/user/playlists', requireAuth, (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Playlist name required.' });
+  const users = loadUsers();
+  const user = users[req.username];
+  user.playlists = user.playlists || [];
+  const playlist = { id: crypto.randomUUID().slice(0, 8), name, tracks: [] };
+  user.playlists.push(playlist);
+  saveUsers(users);
+  res.json({ playlists: user.playlists, playlist });
+});
+
+app.post('/api/user/playlists/:id/tracks', requireAuth, (req, res) => {
+  const track = req.body.track;
+  if (!track || !track.videoId) return res.status(400).json({ error: 'Invalid track.' });
+  const users = loadUsers();
+  const user = users[req.username];
+  const pl = (user.playlists || []).find((p) => p.id === req.params.id);
+  if (!pl) return res.status(404).json({ error: 'Playlist not found.' });
+  if (!pl.tracks.some((t) => t.videoId === track.videoId)) {
+    pl.tracks.push({
+      videoId: track.videoId,
+      title: track.title || 'Untitled',
+      channelTitle: track.channelTitle || '',
+      thumbnail: track.thumbnail || ''
+    });
+    saveUsers(users);
+  }
+  res.json({ playlists: user.playlists });
+});
+
 app.get('/api/search', async (req, res) => {
   const query = (req.query.q || '').trim();
   if (!query) {
