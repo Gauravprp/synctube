@@ -1,0 +1,405 @@
+require('dotenv').config();
+
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 3000;
+const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------------------------------------------------------------------------
+// YouTube Data API v3 Search & Quota-Saving Cache
+// ---------------------------------------------------------------------------
+// YouTube Data API v3 search.list costs 100 quota units per call (default daily
+// quota is 10,000 units). Caching identical queries for 10 minutes prevents
+// redundant API calls when users type, backspace, or search popular tracks.
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const SEARCH_CACHE_MAX_SIZE = 100;
+const searchCache = new Map();
+
+function getCachedSearch(query) {
+  const key = query.toLowerCase().trim();
+  const entry = searchCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > SEARCH_CACHE_TTL_MS) {
+    searchCache.delete(key);
+    return null;
+  }
+  return entry.results;
+}
+
+function setCachedSearch(query, results) {
+  const key = query.toLowerCase().trim();
+  if (searchCache.size >= SEARCH_CACHE_MAX_SIZE) {
+    // Evict oldest entry
+    const oldestKey = searchCache.keys().next().value;
+    searchCache.delete(oldestKey);
+  }
+  searchCache.set(key, { results, timestamp: Date.now() });
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, hasApiKey: Boolean(YOUTUBE_API_KEY) });
+});
+
+app.get('/api/search', async (req, res) => {
+  const query = (req.query.q || '').trim();
+  if (!query) {
+    return res.status(400).json({ error: 'Missing search query parameter "q".' });
+  }
+
+  if (!YOUTUBE_API_KEY) {
+    return res.status(500).json({
+      error: 'YOUTUBE_API_KEY is not configured on the server.'
+    });
+  }
+
+  const cached = getCachedSearch(query);
+  if (cached) {
+    return res.json({ results: cached, cached: true });
+  }
+
+  try {
+    const url = new URL('https://www.googleapis.com/youtube/v3/search');
+    url.searchParams.set('part', 'snippet');
+    url.searchParams.set('type', 'video');
+    url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('maxResults', '10');
+    url.searchParams.set('q', query);
+    url.searchParams.set('key', YOUTUBE_API_KEY);
+
+    const response = await fetch(url.toString());
+    const data = await response.json();
+
+    if (!response.ok) {
+      const message = data?.error?.message || 'YouTube API request failed.';
+      return res.status(response.status).json({ error: message });
+    }
+
+    const results = (data.items || []).map((item) => ({
+      videoId: item.id.videoId,
+      title: item.snippet.title,
+      channelTitle: item.snippet.channelTitle,
+      thumbnail:
+        item.snippet.thumbnails?.medium?.url ||
+        item.snippet.thumbnails?.default?.url ||
+        ''
+    }));
+
+    setCachedSearch(query, results);
+    return res.json({ results, cached: false });
+  } catch (err) {
+    console.error('YouTube search error:', err);
+    return res.status(500).json({ error: 'Failed to reach YouTube Data API.' });
+  }
+});
+
+// Serve the SPA for any /room/:roomId route
+app.get('/room/:roomId', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// ---------------------------------------------------------------------------
+// Real-Time Room State & WebSocket Sync
+// ---------------------------------------------------------------------------
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server });
+
+/**
+ * In-memory room store:
+ * roomId -> {
+ *   clients: Map<ws, { id: string, name: string }>,
+ *   currentTrack: { videoId, title, channelTitle, thumbnail } | null,
+ *   isPlaying: boolean,
+ *   baseTime: number,        // Playback position (seconds) at lastUpdateAt
+ *   lastUpdateAt: number,    // Server timestamp (ms) when baseTime was recorded
+ *   queue: Array<{ id, videoId, title, channelTitle, thumbnail, addedBy }>
+ * }
+ */
+const rooms = new Map();
+
+function getOrCreateRoom(roomId) {
+  if (!rooms.has(roomId)) {
+    rooms.set(roomId, {
+      clients: new Map(),
+      currentTrack: null,
+      isPlaying: false,
+      baseTime: 0,
+      lastUpdateAt: Date.now(),
+      queue: []
+    });
+  }
+  return rooms.get(roomId);
+}
+
+/**
+ * Computes the room's true playback position right now by advancing
+ * `baseTime` by elapsed wall-clock time if the room is currently playing.
+ */
+function getEffectiveCurrentTime(room) {
+  if (!room.currentTrack) return 0;
+  if (!room.isPlaying) return room.baseTime;
+  const elapsedSeconds = Math.max(0, (Date.now() - room.lastUpdateAt) / 1000);
+  return room.baseTime + elapsedSeconds;
+}
+
+function sendJson(ws, payload) {
+  if (ws.readyState === ws.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcastToRoom(room, payload, excludeWs = null) {
+  const message = JSON.stringify(payload);
+  for (const clientWs of room.clients.keys()) {
+    if (clientWs !== excludeWs && clientWs.readyState === clientWs.OPEN) {
+      clientWs.send(message);
+    }
+  }
+}
+
+function getParticipantsList(room) {
+  return Array.from(room.clients.values()).map((c) => ({
+    id: c.id,
+    name: c.name
+  }));
+}
+
+function buildRoomStatePayload(room) {
+  return {
+    type: 'room_state',
+    currentTrack: room.currentTrack,
+    videoId: room.currentTrack ? room.currentTrack.videoId : null,
+    isPlaying: room.isPlaying,
+    currentTime: getEffectiveCurrentTime(room),
+    serverTimestamp: Date.now(),
+    queue: room.queue,
+    participants: getParticipantsList(room)
+  };
+}
+
+wss.on('connection', (ws) => {
+  let joinedRoomId = null;
+  const clientId = crypto.randomUUID().slice(0, 8);
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return sendJson(ws, { type: 'error', message: 'Invalid JSON payload.' });
+    }
+
+    if (msg.type === 'join') {
+      const roomId = String(msg.roomId || '').trim();
+      if (!roomId) {
+        return sendJson(ws, { type: 'error', message: 'Room ID is required.' });
+      }
+
+      joinedRoomId = roomId;
+      const room = getOrCreateRoom(roomId);
+      const displayName =
+        String(msg.name || '').trim().slice(0, 24) || `Guest-${clientId.slice(0, 4)}`;
+
+      room.clients.set(ws, { id: clientId, name: displayName });
+
+      // Send full room state (with serverTimestamp for latency compensation) to joiner
+      sendJson(ws, {
+        ...buildRoomStatePayload(room),
+        clientId
+      });
+
+      // Notify everyone else of updated participant list
+      broadcastToRoom(
+        room,
+        {
+          type: 'participants_update',
+          participants: getParticipantsList(room)
+        },
+        ws
+      );
+      return;
+    }
+
+    if (!joinedRoomId || !rooms.has(joinedRoomId)) {
+      return sendJson(ws, { type: 'error', message: 'Join a room first.' });
+    }
+
+    const room = rooms.get(joinedRoomId);
+    const sender = room.clients.get(ws);
+
+    switch (msg.type) {
+      case 'request_sync': {
+        sendJson(ws, buildRoomStatePayload(room));
+        break;
+      }
+
+      case 'track_change': {
+        if (!msg.track || !msg.track.videoId) return;
+        room.currentTrack = {
+          videoId: msg.track.videoId,
+          title: msg.track.title || 'Untitled Track',
+          channelTitle: msg.track.channelTitle || '',
+          thumbnail: msg.track.thumbnail || ''
+        };
+        room.baseTime = Number(msg.currentTime) || 0;
+        room.isPlaying = msg.isPlaying !== false;
+        room.lastUpdateAt = Date.now();
+
+        broadcastToRoom(room, {
+          type: 'track_change',
+          track: room.currentTrack,
+          videoId: room.currentTrack.videoId,
+          currentTime: room.baseTime,
+          isPlaying: room.isPlaying,
+          serverTimestamp: room.lastUpdateAt,
+          triggeredBy: sender?.name
+        });
+        break;
+      }
+
+      case 'play': {
+        if (!room.currentTrack) return;
+        room.baseTime =
+          typeof msg.currentTime === 'number'
+            ? msg.currentTime
+            : getEffectiveCurrentTime(room);
+        room.isPlaying = true;
+        room.lastUpdateAt = Date.now();
+
+        broadcastToRoom(
+          room,
+          {
+            type: 'play',
+            videoId: room.currentTrack.videoId,
+            currentTime: room.baseTime,
+            serverTimestamp: room.lastUpdateAt,
+            triggeredBy: sender?.name
+          },
+          ws
+        );
+        break;
+      }
+
+      case 'pause': {
+        if (!room.currentTrack) return;
+        room.baseTime =
+          typeof msg.currentTime === 'number'
+            ? msg.currentTime
+            : getEffectiveCurrentTime(room);
+        room.isPlaying = false;
+        room.lastUpdateAt = Date.now();
+
+        broadcastToRoom(
+          room,
+          {
+            type: 'pause',
+            videoId: room.currentTrack.videoId,
+            currentTime: room.baseTime,
+            serverTimestamp: room.lastUpdateAt,
+            triggeredBy: sender?.name
+          },
+          ws
+        );
+        break;
+      }
+
+      case 'seek': {
+        if (!room.currentTrack || typeof msg.currentTime !== 'number') return;
+        room.baseTime = Math.max(0, msg.currentTime);
+        room.lastUpdateAt = Date.now();
+
+        broadcastToRoom(
+          room,
+          {
+            type: 'seek',
+            videoId: room.currentTrack.videoId,
+            currentTime: room.baseTime,
+            isPlaying: room.isPlaying,
+            serverTimestamp: room.lastUpdateAt,
+            triggeredBy: sender?.name
+          },
+          ws
+        );
+        break;
+      }
+
+      case 'queue_add': {
+        if (!msg.track || !msg.track.videoId) return;
+        const item = {
+          id: crypto.randomUUID().slice(0, 8),
+          videoId: msg.track.videoId,
+          title: msg.track.title || 'Untitled Track',
+          channelTitle: msg.track.channelTitle || '',
+          thumbnail: msg.track.thumbnail || '',
+          addedBy: sender?.name || 'Guest'
+        };
+        room.queue.push(item);
+        broadcastToRoom(room, { type: 'queue_update', queue: room.queue });
+        break;
+      }
+
+      case 'queue_remove': {
+        if (!msg.queueItemId) return;
+        room.queue = room.queue.filter((item) => item.id !== msg.queueItemId);
+        broadcastToRoom(room, { type: 'queue_update', queue: room.queue });
+        break;
+      }
+
+      case 'queue_play_next': {
+        if (room.queue.length === 0) return;
+        const nextTrack = room.queue.shift();
+        room.currentTrack = {
+          videoId: nextTrack.videoId,
+          title: nextTrack.title,
+          channelTitle: nextTrack.channelTitle,
+          thumbnail: nextTrack.thumbnail
+        };
+        room.baseTime = 0;
+        room.isPlaying = true;
+        room.lastUpdateAt = Date.now();
+
+        broadcastToRoom(room, { type: 'queue_update', queue: room.queue });
+        broadcastToRoom(room, {
+          type: 'track_change',
+          track: room.currentTrack,
+          videoId: room.currentTrack.videoId,
+          currentTime: 0,
+          isPlaying: true,
+          serverTimestamp: room.lastUpdateAt,
+          triggeredBy: 'Queue'
+        });
+        break;
+      }
+
+      default:
+        break;
+    }
+  });
+
+  ws.on('close', () => {
+    if (!joinedRoomId || !rooms.has(joinedRoomId)) return;
+    const room = rooms.get(joinedRoomId);
+    room.clients.delete(ws);
+
+    if (room.clients.size === 0) {
+      // Clean up empty rooms to prevent memory leaks
+      rooms.delete(joinedRoomId);
+    } else {
+      broadcastToRoom(room, {
+        type: 'participants_update',
+        participants: getParticipantsList(room)
+      });
+    }
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`YouTube Sync Rooms running at http://localhost:${PORT}`);
+});

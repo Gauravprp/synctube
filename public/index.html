@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SyncTube — Listen Together</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Landing View -->
+  <main id="landing-view" class="landing hidden">
+    <div class="card landing-card">
+      <h1>SyncTube</h1>
+      <p class="subtitle">Listen to YouTube tracks together in real time.</p>
+
+      <div class="form-group">
+        <label for="landing-name">Your Name (optional)</label>
+        <input id="landing-name" type="text" maxlength="24" placeholder="e.g. Alex" />
+      </div>
+
+      <button id="create-room-btn" class="btn btn-primary btn-full">
+        Create New Room
+      </button>
+
+      <div class="divider"><span>or join an existing room</span></div>
+
+      <form id="join-room-form" class="join-form">
+        <input
+          id="join-room-input"
+          type="text"
+          placeholder="Enter Room ID (e.g. chill-4821)"
+          required
+        />
+        <button type="submit" class="btn btn-secondary">Join</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- Room View -->
+  <div id="room-view" class="room-layout hidden">
+    <header class="room-header">
+      <div class="header-left">
+        <a href="/" class="brand">SyncTube</a>
+        <span class="room-badge">Room: <strong id="room-id-label"></strong></span>
+        <span id="connection-status" class="status-pill status-connecting">
+          Connecting...
+        </span>
+      </div>
+      <div class="header-right">
+        <button id="copy-link-btn" class="btn btn-primary btn-sm">
+          Copy Invite Link
+        </button>
+      </div>
+    </header>
+
+    <!-- Mobile / Browser Autoplay Unlock Banner -->
+    <div id="autoplay-banner" class="autoplay-banner hidden">
+      <div class="autoplay-content">
+        <p>
+          <strong>Ready to listen?</strong> Browsers require a tap to enable
+          synced audio playback.
+        </p>
+        <button id="unlock-audio-btn" class="btn btn-primary">
+          Tap to Join &amp; Sync Audio
+        </button>
+      </div>
+    </div>
+
+    <div class="room-grid">
+      <!-- Left / Main Column: Player & Controls -->
+      <section class="player-section">
+        <div class="player-wrapper">
+          <div id="yt-player"></div>
+          <div id="player-placeholder" class="player-placeholder">
+            <p>No track playing yet. Search for a track to start listening!</p>
+          </div>
+        </div>
+
+        <div class="now-playing-bar">
+          <div class="track-meta">
+            <div id="now-playing-title" class="track-title">Nothing playing</div>
+            <div id="now-playing-channel" class="track-channel"></div>
+          </div>
+          <div class="sync-controls">
+            <span id="sync-status-text" class="sync-status"></span>
+            <button id="resync-btn" class="btn btn-secondary btn-sm" title="Manually re-sync with room">
+              Re-sync Now
+            </button>
+          </div>
+        </div>
+
+        <!-- Participants -->
+        <div class="card participants-card">
+          <h3>Participants (<span id="participant-count">0</span>)</h3>
+          <ul id="participants-list" class="participants-list"></ul>
+        </div>
+      </section>
+
+      <!-- Right Column: Search & Shared Queue -->
+      <aside class="sidebar-section">
+        <!-- Search -->
+        <div class="card search-card">
+          <h3>Search Tracks</h3>
+          <div class="search-box">
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search YouTube..."
+              autocomplete="off"
+            />
+          </div>
+          <div id="search-status" class="search-status"></div>
+          <ul id="search-results" class="track-list"></ul>
+        </div>
+
+        <!-- Shared Queue -->
+        <div class="card queue-card">
+          <div class="queue-header">
+            <h3>Shared Queue (<span id="queue-count">0</span>)</h3>
+            <button id="play-next-btn" class="btn btn-secondary btn-xs" disabled>
+              Play Next
+            </button>
+          </div>
+          <ul id="queue-list" class="track-list"></ul>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- YouTube IFrame Player API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
