@@ -70,6 +70,19 @@ function saveUsers(users) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
 }
 
+// Seed default admin/admin account if not present
+(function seedDefaultAdmin() {
+  const users = loadUsers();
+  if (!users.admin) {
+    users.admin = {
+      passwordHash: hashPassword('admin'),
+      likedSongs: [],
+      playlists: []
+    };
+    saveUsers(users);
+  }
+})();
+
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${hash}`;
