@@ -152,6 +152,14 @@ function applyPlaybackMode(audioOnly) {
   modeVideoBtn.classList.toggle('active', !audioOnly);
   playerWrapper.classList.toggle('audio-only-mode', audioOnly);
   audioOnlyCard.classList.toggle('hidden', !audioOnly || !state.currentTrack);
+
+  if (state.playerReady && typeof state.player.getIframe === 'function') {
+    const iframe = state.player.getIframe();
+    if (iframe) {
+      iframe.style.width = audioOnly ? '1px' : '100%';
+      iframe.style.height = audioOnly ? '1px' : '100%';
+    }
+  }
 }
 
 modeAudioBtn.addEventListener('click', () => applyPlaybackMode(true));
@@ -335,11 +343,11 @@ async function loadUserLibrary() {
 
 function updateLikeButtonState() {
   if (!state.currentTrack) {
-    likeCurrentBtn.textContent = '♡ Like';
+    likeCurrentBtn.textContent = '♡ Save';
     return;
   }
   const isLiked = state.likedSongs.some((t) => t.videoId === state.currentTrack.videoId);
-  likeCurrentBtn.textContent = isLiked ? '♥ Liked' : '♡ Like';
+  likeCurrentBtn.textContent = isLiked ? '♥ Saved' : '♡ Save';
 }
 
 likeCurrentBtn.addEventListener('click', async () => {

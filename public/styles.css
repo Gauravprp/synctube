@@ -335,9 +335,8 @@ input:focus {
 .track-title {
   font-weight: 600;
   font-size: 0.98rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .track-channel {
@@ -457,6 +456,7 @@ input:focus {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  word-break: break-word;
 }
 
 .track-info-sub {
@@ -516,10 +516,22 @@ input:focus {
   align-items: center;
 }
 
+.player-wrapper:not(.audio-only-mode) iframe,
+.player-wrapper:not(.audio-only-mode) #yt-player {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 1;
+}
+
 .player-wrapper.audio-only-mode iframe,
 .player-wrapper.audio-only-mode #yt-player {
-  width: 1px;
-  height: 1px;
+  position: absolute;
+  width: 1px !important;
+  height: 1px !important;
   opacity: 0;
   pointer-events: none;
 }
