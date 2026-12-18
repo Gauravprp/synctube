@@ -50,6 +50,10 @@ const landingAuthError = document.getElementById('landing-auth-error');
 const landingRegisterBtn = document.getElementById('landing-register-btn');
 const landingUsernameLabel = document.getElementById('landing-username-label');
 const landingLogoutBtn = document.getElementById('landing-logout-btn');
+const fabRoomBtn = document.getElementById('fab-room-btn');
+const roomActionModal = document.getElementById('room-action-modal');
+const roomActionBackdrop = document.getElementById('room-action-backdrop');
+const roomActionClose = document.getElementById('room-action-close');
 const createRoomBtn = document.getElementById('create-room-btn');
 const joinRoomForm = document.getElementById('join-room-form');
 const joinRoomInput = document.getElementById('join-room-input');
@@ -140,11 +144,23 @@ function updateLandingGate() {
   if (state.authToken && state.username) {
     landingLoginGate.classList.add('hidden');
     landingRoomGate.classList.remove('hidden');
+    if (fabRoomBtn) fabRoomBtn.classList.remove('hidden');
     landingUsernameLabel.textContent = state.username;
   } else {
     landingLoginGate.classList.remove('hidden');
     landingRoomGate.classList.add('hidden');
+    if (fabRoomBtn) fabRoomBtn.classList.add('hidden');
   }
+}
+
+if (fabRoomBtn) {
+  fabRoomBtn.addEventListener('click', () => roomActionModal.classList.remove('hidden'));
+}
+if (roomActionClose) {
+  roomActionClose.addEventListener('click', () => roomActionModal.classList.add('hidden'));
+}
+if (roomActionBackdrop) {
+  roomActionBackdrop.addEventListener('click', () => roomActionModal.classList.add('hidden'));
 }
 
 function enterRoomView() {

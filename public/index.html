@@ -30,19 +30,33 @@
         </form>
       </div>
 
-      <!-- Room Creation / Join (shown after login) -->
+      <!-- Home Screen after login (with floating + button) -->
       <div id="landing-room-gate" class="hidden">
         <div class="logged-in-bar">
           <span>Signed in as <strong id="landing-username-label"></strong></span>
           <button id="landing-logout-btn" class="btn btn-secondary btn-xs" type="button">Logout</button>
         </div>
+        <p class="subtitle" style="margin-bottom: 0;">
+          Tap the <strong>+</strong> button below to create or join a music room.
+        </p>
+      </div>
+    </div>
 
-        <button id="create-room-btn" class="btn btn-primary btn-full">
+    <!-- Floating + Button (shown after login) -->
+    <button id="fab-room-btn" class="fab-btn hidden" type="button" aria-label="Create or Join Room">+</button>
+
+    <!-- Create / Join Room Modal -->
+    <div id="room-action-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="room-action-title">
+      <div class="modal-backdrop" id="room-action-backdrop"></div>
+      <div class="modal-content card">
+        <div class="modal-header">
+          <h3 id="room-action-title">Music Room</h3>
+          <button id="room-action-close" class="btn btn-secondary btn-xs" type="button">Close</button>
+        </div>
+        <button id="create-room-btn" class="btn btn-primary btn-full" style="margin-bottom: 14px;">
           Create New Room
         </button>
-
-        <div class="divider"><span>or join an existing room</span></div>
-
+        <div class="divider" style="margin: 10px 0;"><span>or join existing</span></div>
         <form id="join-room-form" class="join-form">
           <input
             id="join-room-input"
