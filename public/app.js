@@ -15,7 +15,7 @@ const state = {
   player: null,
   playerReady: false,
   audioUnlocked: false,
-  audioOnly: localStorage.getItem('synctube_mode') !== 'video',
+  audioOnly: true,
   heartbeatTimer: null,
 
   // Remote room playback state (used for drift checks & re-sync)
@@ -41,7 +41,15 @@ const state = {
 // DOM Elements
 const landingView = document.getElementById('landing-view');
 const roomView = document.getElementById('room-view');
-const landingNameInput = document.getElementById('landing-name');
+const landingLoginGate = document.getElementById('landing-login-gate');
+const landingRoomGate = document.getElementById('landing-room-gate');
+const landingAuthForm = document.getElementById('landing-auth-form');
+const landingAuthUsername = document.getElementById('landing-auth-username');
+const landingAuthPassword = document.getElementById('landing-auth-password');
+const landingAuthError = document.getElementById('landing-auth-error');
+const landingRegisterBtn = document.getElementById('landing-register-btn');
+const landingUsernameLabel = document.getElementById('landing-username-label');
+const landingLogoutBtn = document.getElementById('landing-logout-btn');
 const createRoomBtn = document.getElementById('create-room-btn');
 const joinRoomForm = document.getElementById('join-room-form');
 const joinRoomInput = document.getElementById('join-room-input');
@@ -57,8 +65,12 @@ const audioOnlyCard = document.getElementById('audio-only-card');
 const audioCoverArt = document.getElementById('audio-cover-art');
 const audioCardTitle = document.getElementById('audio-card-title');
 const audioCardChannel = document.getElementById('audio-card-channel');
-const modeAudioBtn = document.getElementById('mode-audio-btn');
-const modeVideoBtn = document.getElementById('mode-video-btn');
+
+const playPauseBtn = document.getElementById('play-pause-btn');
+const nextTrackBtn = document.getElementById('next-track-btn');
+const seekSlider = document.getElementById('seek-slider');
+const timeCurrentEl = document.getElementById('time-current');
+const timeDurationEl = document.getElementById('time-duration');
 
 const scanSyncBtn = document.getElementById('scan-sync-btn');
 const qrModal = document.getElementById('qr-modal');
@@ -107,8 +119,6 @@ const playNextBtn = document.getElementById('play-next-btn');
 // Routing & Initialization
 // ---------------------------------------------------------------------------
 function init() {
-  landingNameInput.value = state.displayName;
-
   const match = window.location.pathname.match(/^\/room\/([^/]+)/);
   if (match) {
     state.roomId = decodeURIComponent(match[1]);
@@ -116,11 +126,25 @@ function init() {
   } else {
     enterLandingView();
   }
+  loadUserLibrary();
 }
 
 function enterLandingView() {
   landingView.classList.remove('hidden');
   roomView.classList.add('hidden');
+  updateLandingGate();
+}
+
+function updateLandingGate() {
+  if (!landingLoginGate || !landingRoomGate) return;
+  if (state.authToken && state.username) {
+    landingLoginGate.classList.add('hidden');
+    landingRoomGate.classList.remove('hidden');
+    landingUsernameLabel.textContent = state.username;
+  } else {
+    landingLoginGate.classList.remove('hidden');
+    landingRoomGate.classList.add('hidden');
+  }
 }
 
 function enterRoomView() {
@@ -145,25 +169,10 @@ function registerServiceWorker() {
   }
 }
 
-function applyPlaybackMode(audioOnly) {
-  state.audioOnly = audioOnly;
-  localStorage.setItem('synctube_mode', audioOnly ? 'audio' : 'video');
-  modeAudioBtn.classList.toggle('active', audioOnly);
-  modeVideoBtn.classList.toggle('active', !audioOnly);
-  playerWrapper.classList.toggle('audio-only-mode', audioOnly);
-  audioOnlyCard.classList.toggle('hidden', !audioOnly || !state.currentTrack);
-
-  if (state.playerReady && typeof state.player.getIframe === 'function') {
-    const iframe = state.player.getIframe();
-    if (iframe) {
-      iframe.style.width = audioOnly ? '1px' : '100%';
-      iframe.style.height = audioOnly ? '1px' : '100%';
-    }
-  }
+function applyPlaybackMode() {
+  playerWrapper.classList.add('audio-only-mode');
+  audioOnlyCard.classList.toggle('hidden', !state.currentTrack);
 }
-
-modeAudioBtn.addEventListener('click', () => applyPlaybackMode(true));
-modeVideoBtn.addEventListener('click', () => applyPlaybackMode(false));
 
 // QR Code "Scan to Sync" modal
 let qrInstance = null;
@@ -209,9 +218,62 @@ joinRoomForm.addEventListener('submit', (e) => {
 });
 
 function saveDisplayName() {
-  const name = landingNameInput.value.trim();
-  state.displayName = name;
-  localStorage.setItem('synctube_name', name);
+  state.displayName = state.username || state.displayName || 'Guest';
+  localStorage.setItem('synctube_name', state.displayName);
+}
+
+if (landingAuthForm) {
+  landingAuthForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await submitLandingAuth('/api/auth/login');
+  });
+}
+
+if (landingRegisterBtn) {
+  landingRegisterBtn.addEventListener('click', () => submitLandingAuth('/api/auth/register'));
+}
+
+if (landingLogoutBtn) {
+  landingLogoutBtn.addEventListener('click', () => {
+    state.authToken = '';
+    state.username = '';
+    state.likedSongs = [];
+    state.playlists = [];
+    localStorage.removeItem('synctube_token');
+    localStorage.removeItem('synctube_username');
+    updateAuthUI();
+    updateLandingGate();
+  });
+}
+
+async function submitLandingAuth(endpoint) {
+  landingAuthError.textContent = '';
+  const username = landingAuthUsername.value.trim();
+  const password = landingAuthPassword.value;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      landingAuthError.textContent = data.error || 'Authentication failed.';
+      return;
+    }
+    state.authToken = data.token;
+    state.username = data.username;
+    state.displayName = data.username;
+    state.likedSongs = data.likedSongs || [];
+    state.playlists = data.playlists || [];
+    localStorage.setItem('synctube_token', data.token);
+    localStorage.setItem('synctube_username', data.username);
+    localStorage.setItem('synctube_name', data.username);
+    updateAuthUI();
+    updateLandingGate();
+  } catch {
+    landingAuthError.textContent = 'Network error.';
+  }
 }
 
 copyLinkBtn.addEventListener('click', async () => {
@@ -258,6 +320,7 @@ function updateAuthUI() {
   renderLikedSongs();
   renderPlaylists();
   updateLikeButtonState();
+  updateLandingGate();
 }
 
 function handleAuthClick() {
@@ -734,7 +797,10 @@ function applyRemotePlayback({ track, currentTime, isPlaying }) {
   audioCardTitle.textContent = track.title;
   audioCardChannel.textContent = track.channelTitle || '';
   audioOnlyCard.classList.toggle('hidden', !state.audioOnly);
+  playPauseBtn.disabled = false;
+  playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
   updateLikeButtonState();
+  updateMediaSession(track, isPlaying);
 
   if (!state.playerReady) return;
 
@@ -823,9 +889,81 @@ function renderParticipants(participants) {
   });
 }
 
+// Lock-screen / Notification Media Controls (Media Session API)
+function updateMediaSession(track, isPlaying) {
+  if (!('mediaSession' in navigator) || !track) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: track.title || 'SyncTube',
+    artist: track.channelTitle || 'Music',
+    artwork: track.thumbnail ? [{ src: track.thumbnail, sizes: '320x180', type: 'image/jpeg' }] : []
+  });
+  navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
+  navigator.mediaSession.setActionHandler('play', () => {
+    if (!state.isPlaying) playPauseBtn.click();
+  });
+  navigator.mediaSession.setActionHandler('pause', () => {
+    if (state.isPlaying) playPauseBtn.click();
+  });
+  navigator.mediaSession.setActionHandler('nexttrack', () => {
+    sendWs({ type: 'queue_play_next' });
+  });
+}
+
+// Custom Music Controls: Play/Pause, Seek, Next, and Progress Timer
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
+playPauseBtn.addEventListener('click', () => {
+  if (!state.playerReady || !state.currentTrack) return;
+  state.audioUnlocked = true;
+  autoplayBanner.classList.add('hidden');
+  const currentTime = state.player.getCurrentTime() || 0;
+  if (state.isPlaying) {
+    state.isPlaying = false;
+    state.player.pauseVideo();
+    playPauseBtn.textContent = 'Play';
+    sendWs({ type: 'pause', currentTime });
+  } else {
+    state.isPlaying = true;
+    state.player.playVideo();
+    playPauseBtn.textContent = 'Pause';
+    sendWs({ type: 'play', currentTime });
+  }
+});
+
+nextTrackBtn.addEventListener('click', () => {
+  sendWs({ type: 'queue_play_next' });
+});
+
+seekSlider.addEventListener('change', () => {
+  if (!state.playerReady || !state.currentTrack) return;
+  const targetTime = Number(seekSlider.value) || 0;
+  state.player.seekTo(targetTime, true);
+  sendWs({ type: 'seek', currentTime: targetTime });
+});
+
+setInterval(() => {
+  if (!state.playerReady || !state.currentTrack) return;
+  const dur = state.player.getDuration() || 0;
+  const cur = state.player.getCurrentTime() || 0;
+  if (dur > 0) {
+    seekSlider.max = Math.floor(dur);
+    seekSlider.value = Math.floor(cur);
+    timeCurrentEl.textContent = formatTime(cur);
+    timeDurationEl.textContent = formatTime(dur);
+  }
+  playPauseBtn.textContent = state.isPlaying ? 'Pause' : 'Play';
+}, 1000);
+
 function renderQueue(queue) {
   queueCount.textContent = queue.length;
   playNextBtn.disabled = queue.length === 0;
+  nextTrackBtn.disabled = queue.length === 0;
   queueList.innerHTML = '';
 
   if (queue.length === 0) {
@@ -906,19 +1044,28 @@ async function performSearch(query) {
   }
 }
 
+function formatViews(count) {
+  if (!count) return '';
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M views`;
+  if (count >= 1_000) return `${Math.floor(count / 1_000)}K views`;
+  return `${count} views`;
+}
+
 function renderSearchResults(results, fromCache) {
   searchResultsList.innerHTML = '';
 
   if (results.length === 0) {
-    searchStatus.textContent = 'No embeddable videos found.';
+    searchStatus.textContent = 'No embeddable music found.';
     return;
   }
 
-  searchStatus.textContent = fromCache ? 'Showing cached results' : `${results.length} results`;
+  searchStatus.textContent = fromCache ? 'Showing cached results' : `${results.length} music results`;
 
   results.forEach((track) => {
+    const views = formatViews(track.viewCount);
+    const sub = views ? `${track.channelTitle} • ${views}` : track.channelTitle;
     const li = createTrackItemElement(track, {
-      subtitle: track.channelTitle,
+      subtitle: sub,
       actions: [
         {
           label: 'Play Now',

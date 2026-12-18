@@ -15,33 +15,43 @@
   <main id="landing-view" class="landing hidden">
     <div class="card landing-card">
       <h1>SyncTube</h1>
-      <p class="subtitle">Listen to YouTube tracks together in real time.</p>
+      <p class="subtitle">Listen to music together in real time.</p>
 
-      <div class="form-group">
-        <label for="landing-name">Your Name (optional)</label>
-        <input id="landing-name" type="text" maxlength="24" placeholder="e.g. Alex" />
+      <!-- Mandatory Login Gate -->
+      <div id="landing-login-gate">
+        <form id="landing-auth-form" class="auth-form">
+          <input id="landing-auth-username" type="text" placeholder="Username (e.g. admin)" required />
+          <input id="landing-auth-password" type="password" placeholder="Password (e.g. admin)" required />
+          <div id="landing-auth-error" class="auth-error"></div>
+          <div class="auth-actions">
+            <button type="submit" class="btn btn-primary btn-full">Login</button>
+            <button type="button" id="landing-register-btn" class="btn btn-secondary btn-full">Create Account</button>
+          </div>
+        </form>
       </div>
 
-      <button id="create-room-btn" class="btn btn-primary btn-full">
-        Create New Room
-      </button>
+      <!-- Room Creation / Join (shown after login) -->
+      <div id="landing-room-gate" class="hidden">
+        <div class="logged-in-bar">
+          <span>Signed in as <strong id="landing-username-label"></strong></span>
+          <button id="landing-logout-btn" class="btn btn-secondary btn-xs" type="button">Logout</button>
+        </div>
 
-      <div class="divider"><span>or join an existing room</span></div>
-
-      <form id="join-room-form" class="join-form">
-        <input
-          id="join-room-input"
-          type="text"
-          placeholder="Enter Room ID (e.g. chill-4821)"
-          required
-        />
-        <button type="submit" class="btn btn-secondary">Join</button>
-      </form>
-
-      <div style="margin-top: 16px; text-align: center;">
-        <button id="landing-auth-btn" class="btn btn-secondary btn-sm btn-full" type="button">
-          Login / Create Account
+        <button id="create-room-btn" class="btn btn-primary btn-full">
+          Create New Room
         </button>
+
+        <div class="divider"><span>or join an existing room</span></div>
+
+        <form id="join-room-form" class="join-form">
+          <input
+            id="join-room-input"
+            type="text"
+            placeholder="Enter Room ID (e.g. chill-4821)"
+            required
+          />
+          <button type="submit" class="btn btn-secondary">Join</button>
+        </form>
       </div>
     </div>
   </main>
@@ -57,10 +67,6 @@
         </span>
       </div>
       <div class="header-right">
-        <div class="mode-toggle" role="group" aria-label="Playback mode">
-          <button id="mode-audio-btn" class="mode-btn active" type="button">Audio Only</button>
-          <button id="mode-video-btn" class="mode-btn" type="button">Video</button>
-        </div>
         <button id="scan-sync-btn" class="btn btn-secondary btn-sm" type="button">
           Scan to Sync
         </button>
@@ -109,14 +115,21 @@
             <div id="now-playing-title" class="track-title">Nothing playing</div>
             <div id="now-playing-channel" class="track-channel"></div>
           </div>
-          <div class="sync-controls">
-            <span id="sync-status-text" class="sync-status"></span>
-            <button id="like-current-btn" class="btn btn-secondary btn-sm" type="button" title="Save song">
-              ♡ Save
-            </button>
-            <button id="save-playlist-current-btn" class="btn btn-secondary btn-sm" type="button" title="Add to playlist">
-              Add to Playlist
-            </button>
+
+          <!-- Custom Music Controls -->
+          <div class="music-controls">
+            <div class="progress-row">
+              <span id="time-current" class="time-label">0:00</span>
+              <input id="seek-slider" class="seek-slider" type="range" min="0" max="100" value="0" step="1" />
+              <span id="time-duration" class="time-label">0:00</span>
+            </div>
+            <div class="control-buttons">
+              <button id="play-pause-btn" class="btn btn-primary btn-sm" type="button" disabled>Play</button>
+              <button id="next-track-btn" class="btn btn-secondary btn-sm" type="button" disabled>Next</button>
+              <button id="like-current-btn" class="btn btn-secondary btn-sm" type="button" title="Save song">♡ Save</button>
+              <button id="save-playlist-current-btn" class="btn btn-secondary btn-sm" type="button" title="Add to playlist">Add to Playlist</button>
+              <span id="sync-status-text" class="sync-status"></span>
+            </div>
           </div>
         </div>
 

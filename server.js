@@ -54,7 +54,20 @@ app.get('/api/health', (_req, res) => {
 // ---------------------------------------------------------------------------
 const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const sessions = new Map(); // token -> username
+const AUTH_SECRET = process.env.AUTH_SECRET || process.env.YOUTUBE_API_KEY || 'synctube-secret-key';
+
+function createAuthToken(username) {
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(username).digest('hex');
+  return `${username}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || !token.includes('.')) return null;
+  const [username, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', AUTH_SECRET).update(username).digest('hex');
+  if (sig.length !== expected.length) return null;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? username : null;
+}
 
 function loadUsers() {
   try {
@@ -97,7 +110,7 @@ function verifyPassword(password, stored) {
 function requireAuth(req, res, next) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  const username = sessions.get(token);
+  const username = verifyAuthToken(token);
   if (!username) return res.status(401).json({ error: 'Please log in first.' });
   req.username = username;
   next();
@@ -119,8 +132,7 @@ app.post('/api/auth/register', (req, res) => {
     playlists: []
   };
   saveUsers(users);
-  const token = crypto.randomUUID();
-  sessions.set(token, username);
+  const token = createAuthToken(username);
   res.json({ token, username, likedSongs: [], playlists: [] });
 });
 
@@ -132,8 +144,7 @@ app.post('/api/auth/login', (req, res) => {
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: 'Invalid username or password.' });
   }
-  const token = crypto.randomUUID();
-  sessions.set(token, username);
+  const token = createAuthToken(username);
   res.json({
     token,
     username,
@@ -210,7 +221,20 @@ app.post('/api/user/playlists/:id/tracks', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const sessions = new Map(); // token -> username
+const AUTH_SECRET = process.env.AUTH_SECRET || process.env.YOUTUBE_API_KEY || 'synctube-secret-key';
+
+function createAuthToken(username) {
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(username).digest('hex');
+  return `${username}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || !token.includes('.')) return null;
+  const [username, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', AUTH_SECRET).update(username).digest('hex');
+  if (sig.length !== expected.length) return null;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? username : null;
+}
 
 function loadUsers() {
   try {
@@ -253,7 +277,7 @@ function verifyPassword(password, stored) {
 function requireAuth(req, res, next) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  const username = sessions.get(token);
+  const username = verifyAuthToken(token);
   if (!username) return res.status(401).json({ error: 'Please log in first.' });
   req.username = username;
   next();
@@ -275,8 +299,7 @@ app.post('/api/auth/register', (req, res) => {
     playlists: []
   };
   saveUsers(users);
-  const token = crypto.randomUUID();
-  sessions.set(token, username);
+  const token = createAuthToken(username);
   res.json({ token, username, likedSongs: [], playlists: [] });
 });
 
@@ -288,8 +311,7 @@ app.post('/api/auth/login', (req, res) => {
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: 'Invalid username or password.' });
   }
-  const token = crypto.randomUUID();
-  sessions.set(token, username);
+  const token = createAuthToken(username);
   res.json({
     token,
     username,
@@ -382,6 +404,7 @@ app.get('/api/search', async (req, res) => {
     const url = new URL('https://www.googleapis.com/youtube/v3/search');
     url.searchParams.set('part', 'snippet');
     url.searchParams.set('type', 'video');
+    url.searchParams.set('videoCategoryId', '10'); // Music category only
     url.searchParams.set('videoEmbeddable', 'true');
     url.searchParams.set('maxResults', '10');
     url.searchParams.set('q', query);
@@ -395,10 +418,34 @@ app.get('/api/search', async (req, res) => {
       return res.status(response.status).json({ error: message });
     }
 
-    const results = (data.items || []).map((item) => ({
+    const items = data.items || [];
+    const videoIds = items.map((item) => item.id.videoId).filter(Boolean);
+
+    // Fetch view counts via videos.list (costs only 1 quota unit)
+    const viewCountMap = new Map();
+    if (videoIds.length > 0) {
+      try {
+        const statsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+        statsUrl.searchParams.set('part', 'statistics');
+        statsUrl.searchParams.set('id', videoIds.join(','));
+        statsUrl.searchParams.set('key', YOUTUBE_API_KEY);
+        const statsRes = await fetch(statsUrl.toString());
+        if (statsRes.ok) {
+          const statsData = await statsRes.json();
+          for (const v of statsData.items || []) {
+            viewCountMap.set(v.id, Number(v.statistics?.viewCount || 0));
+          }
+        }
+      } catch {
+        // Non-fatal: proceed without view counts if statistics call fails
+      }
+    }
+
+    const results = items.map((item) => ({
       videoId: item.id.videoId,
       title: item.snippet.title,
       channelTitle: item.snippet.channelTitle,
+      viewCount: viewCountMap.get(item.id.videoId) || 0,
       thumbnail:
         item.snippet.thumbnails?.medium?.url ||
         item.snippet.thumbnails?.default?.url ||
